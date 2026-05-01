@@ -84,8 +84,17 @@ impl SchemaOption {
     }
 
     pub fn construct_keyspace_creation_query(&self) -> String {
+        // The `tablets = {...}` clause is required when `consistency = 'global'`
+        // is used: Scylla validates the proposed schema BEFORE the IF NOT EXISTS
+        // short-circuit (replica/database.cc::validate_new_keyspace), so a
+        // non-tablet SC keyspace CREATE always throws
+        // "Only eventual consistency is supported for non-tablet keyspaces"
+        // — even if the keyspace already exists. We pick a fixed initial=128
+        // tablets, which suits the SC perf reproduction in
+        // https://github.com/gusev-p/scylla-sc-perf. Real users will normally
+        // pre-create the keyspace; this CREATE then becomes a no-op.
         format!(
-            "CREATE KEYSPACE IF NOT EXISTS \"{keyspace}\" WITH REPLICATION = {replication} AND consistency = 'global';",
+            "CREATE KEYSPACE IF NOT EXISTS \"{keyspace}\" WITH REPLICATION = {replication} AND consistency = 'global' AND tablets = {{'enabled': true, 'initial': 128}};",
             keyspace = self.keyspace,
             replication = self.construct_replication_string()
         )
